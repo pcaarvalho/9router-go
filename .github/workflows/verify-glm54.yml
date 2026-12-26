@@ -1,0 +1,42 @@
+name: Verify GLM-5.4 seed (fork only)
+
+on:
+  push:
+    branches: [verify/scrokroad-glm-5.4]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Provider tests
+        run: |
+          gofmt -l internal/providers
+          go vet ./internal/providers/
+          go test -count=1 ./internal/providers/
+          go test -count=1 -v -run TestScrokroadProvider ./internal/providers/ | grep -E '^(---|ok|FAIL)'
+      - name: Dashboard tests
+        if: always()
+        run: |
+          cd web
+          bun install --frozen-lockfile
+          bun test src scripts 2>&1 | tail -8
+          exit ${PIPESTATUS[0]}
+      - name: The model test without the seed
+        if: always()
+        run: |
+          git checkout -q HEAD~2 -- internal/providers/registry_models.go
+          go test -count=1 -run TestScrokroadProvider ./internal/providers/ > before.log 2>&1 && exit 1
+          head -5 before.log
